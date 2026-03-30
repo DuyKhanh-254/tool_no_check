@@ -1,0 +1,168 @@
+/* ─── Reset & base ─────────────────────────────────────────────────── */
+*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+body {
+  width: 340px;
+  min-height: 200px;
+  background: #0d1117;
+  color: #e6edf3;
+  font-family: "Segoe UI", Tahoma, sans-serif;
+  font-size: 13px;
+  line-height: 1.4;
+  padding-bottom: 8px;
+}
+
+/* ─── Header ───────────────────────────────────────────────────────── */
+.header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 14px 16px 12px;
+  border-bottom: 1px solid rgba(255,255,255,0.07);
+}
+
+.logo { font-size: 20px; flex-shrink: 0; }
+
+.title {
+  font-size: 15px;
+  font-weight: 700;
+  color: #f0f6fc;
+  flex: 1;
+}
+
+/* ─── Status badge ─────────────────────────────────────────────────── */
+.status-badge {
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: .4px;
+  border-radius: 6px;
+  padding: 3px 8px;
+}
+
+.status-on       { background: #0f766e; color: #ccfbf1; }
+.status-off      { background: #4b5563; color: #d1d5db; }
+.status-excluded { background: #92400e; color: #fef3c7; }
+
+/* ─── Cards ────────────────────────────────────────────────────────── */
+.card {
+  margin: 10px 12px;
+  background: #161b22;
+  border: 1px solid rgba(255,255,255,0.08);
+  border-radius: 10px;
+  padding: 10px 12px;
+}
+
+/* ─── Toggle rows ──────────────────────────────────────────────────── */
+.toggle-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 7px 0;
+  cursor: pointer;
+  gap: 12px;
+}
+
+.toggle-row + .toggle-row {
+  border-top: 1px solid rgba(255,255,255,0.06);
+}
+
+.toggle-label {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.toggle-label strong { font-size: 12.5px; color: #e6edf3; }
+.toggle-label small  { font-size: 11px; color: #8b949e; }
+
+/* ─── Custom slider toggle ─────────────────────────────────────────── */
+.toggle-wrap { position: relative; flex-shrink: 0; }
+
+.toggle-wrap input[type="checkbox"] {
+  opacity: 0;
+  width: 0;
+  height: 0;
+  position: absolute;
+}
+
+.slider {
+  display: block;
+  width: 36px;
+  height: 20px;
+  background: #374151;
+  border-radius: 999px;
+  cursor: pointer;
+  transition: background 0.2s;
+  position: relative;
+}
+
+.slider::after {
+  content: "";
+  position: absolute;
+  top: 3px; left: 3px;
+  width: 14px; height: 14px;
+  background: #fff;
+  border-radius: 50%;
+  transition: transform 0.2s;
+}
+
+.toggle-wrap input:checked + .slider { background: #0f766e; }
+.toggle-wrap input:checked + .slider::after { transform: translateX(16px); }
+.toggle-wrap input:disabled + .slider { opacity: 0.4; cursor: not-allowed; }
+
+/* ─── Stats card ───────────────────────────────────────────────────── */
+.stats-card { gap: 4px; }
+
+.stat-line {
+  font-size: 11.5px;
+  color: #8b949e;
+  margin-bottom: 5px;
+}
+
+.label {
+  font-size: 11px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: .5px;
+  color: #6e7681;
+  margin-top: 6px;
+  margin-bottom: 4px;
+}
+
+.signal-list {
+  list-style: none;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.signal-list li {
+  background: rgba(15,118,110,0.22);
+  color: #6ee7b7;
+  border: 1px solid rgba(45,212,191,0.28);
+  border-radius: 999px;
+  padding: 3px 8px;
+  font-size: 11px;
+}
+
+/* ─── Footer ───────────────────────────────────────────────────────── */
+.footer {
+  display: flex;
+  justify-content: flex-end;
+  padding: 4px 12px 6px;
+}
+
+.btn-clear {
+  font-size: 11.5px;
+  font-family: inherit;
+  background: transparent;
+  color: #8b949e;
+  border: 1px solid rgba(255,255,255,0.12);
+  border-radius: 6px;
+  padding: 5px 12px;
+  cursor: pointer;
+  transition: background 0.15s, color 0.15s;
+}
+
+.btn-clear:hover:not(:disabled) { background: rgba(255,255,255,0.08); color: #e6edf3; }
+.btn-clear:disabled { opacity: 0.4; cursor: not-allowed; }

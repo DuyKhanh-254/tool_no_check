@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <title>Privacy Guard</title>
+  <link rel="stylesheet" href="popup.css" />
+</head>
+<body>
+  <header class="header">
+    <span class="logo">🛡️</span>
+    <h1 class="title">Privacy Guard</h1>
+    <span id="statusBadge" class="status-badge"></span>
+  </header>
+
+  <section class="card">
+    <label class="toggle-row" for="enabledToggle">
+      <span class="toggle-label">
+        <strong>Enable Protection</strong>
+        <small>Spoof focus &amp; visibility on all sites</small>
+      </span>
+      <div class="toggle-wrap">
+        <input type="checkbox" id="enabledToggle" />
+        <span class="slider"></span>
+      </div>
+    </label>
+
+    <label class="toggle-row" for="panelToggle">
+      <span class="toggle-label">
+        <strong>Show Page Panel</strong>
+        <small>Display spoofing status on the page</small>
+      </span>
+      <div class="toggle-wrap">
+        <input type="checkbox" id="panelToggle" />
+        <span class="slider"></span>
+      </div>
+    </label>
+
+    <label class="toggle-row" id="siteToggleRow" for="siteToggle">
+      <span class="toggle-label">
+        <strong>Protect this site</strong>
+        <small id="siteHostname">(loading…)</small>
+      </span>
+      <div class="toggle-wrap">
+        <input type="checkbox" id="siteToggle" />
+        <span class="slider"></span>
+      </div>
+    </label>
+  </section>
+
+  <section class="card stats-card">
+    <p id="siteLine" class="stat-line"></p>
+    <p id="blockingLine" class="stat-line"></p>
+    <p id="signalLine" class="stat-line"></p>
+    <p id="apiLine" class="stat-line"></p>
+    <p class="label">Detected listeners</p>
+    <ul id="signalList" class="signal-list"></ul>
+  </section>
+
+  <footer class="footer">
+    <button id="clearButton" class="btn-clear" type="button">Clear data</button>
+  </footer>
+
+  <script src="popup.js"></script>
+</body>
+</html>
