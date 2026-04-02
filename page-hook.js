@@ -15,6 +15,32 @@
   if (window.__privacyGuardHookInstalled) return;
   window.__privacyGuardHookInstalled = true;
 
+  /* ─── 0. Dispatch a fake "focus" event immediately ───────────────────── */
+  /**
+   * Fires a synthetic focus event on window & document right after injection.
+   * This makes the page believe it just received focus, so any initialization
+   * code that runs once on first-focus (e.g. exam proctoring tools) sees the
+   * page as active. Runs unconditionally so it fires before settings load.
+   */
+  function dispatchFakeFocus() {
+    try {
+      const opts = { bubbles: false, cancelable: false };
+      window.dispatchEvent(new FocusEvent("focus", opts));
+      document.dispatchEvent(new FocusEvent("focus", opts));
+
+      // Also fire a fake "pageshow" in case the page relies on it
+      window.dispatchEvent(new PageTransitionEvent("pageshow", { bubbles: false, cancelable: false, persisted: false }));
+    } catch (_) {}
+  }
+
+  // Fire immediately (document_start — DOM may not be ready yet)
+  dispatchFakeFocus();
+
+  // Fire again once DOM is ready, in case page sets up listeners in DOMContentLoaded
+  if (document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", dispatchFakeFocus, { once: true, capture: true });
+  }
+
   /* ─── Helpers ─────────────────────────────────────────────────────────── */
   const isActive = () =>
     document.documentElement?.dataset?.privacyGuardActive === "true";
@@ -142,10 +168,91 @@
     console.debug("[Privacy Guard] Capture-phase block init error (safe):", err);
   }
 
-  /* ─── 4. Patch addEventListener to log (keep monitoring intact) ──────── */
+  /* ─── 3b. Override document.addEventListener to block visibilitychange ─ */
   /**
-   * We keep the monitoring / reporting layer from the original design so
-   * the popup can still show which hooks the page tries to register.
+   * Some pages add visibilitychange listeners AFTER document_start.
+   * We wrap document.addEventListener so that any new visibilitychange
+   * listener is silently swapped with a no-op when spoofing is active.
+   * The original listener is still stored (so removeEventListener works),
+   * but it will never fire real hide/blur events.
+   */
+  try {
+    const origDocAEL = Document.prototype.addEventListener;
+    Document.prototype.addEventListener = function pgDocAEL(type, listener, options) {
+      if (typeof type === "string" && BLOCKED_EVENT_TYPES.includes(type.toLowerCase())) {
+        // Wrap listener: only call it if the event looks like a focus/show event
+        const wrappedListener = function(event) {
+          if (!isActive()) return listener.call(this, event);
+          // Allow "focus" and "pageshow" to pass through (they're positive signals)
+          if (event.type === "focus" || event.type === "pageshow") {
+            return listener.call(this, event);
+          }
+          // Block blur/visibilitychange/pagehide/freeze/mouseleave/mouseout
+        };
+        // Store mapping so removeEventListener can find the wrapped version
+        listener.__pgWrapped = wrappedListener;
+        return origDocAEL.call(this, type, wrappedListener, options);
+      }
+      return origDocAEL.call(this, type, listener, options);
+    };
+  } catch (err) {
+    console.debug("[Privacy Guard] document.addEventListener patch error (safe):", err);
+  }
+
+  /* ─── 3c. Keep a heartbeat: re-dispatch focus every 2s if active ──────── */
+  /**
+   * Some proctoring / inactivity-detection tools poll focus state on an
+   * interval. Sending a periodic synthetic focus event keeps the page
+   * refreshed with the "you are active" signal continuously.
+   */
+  let _heartbeatTimer = null;
+  function startHeartbeat() {
+    if (_heartbeatTimer) return;
+    _heartbeatTimer = setInterval(() => {
+      if (!isActive()) return;
+      try {
+        window.dispatchEvent(new FocusEvent("focus", { bubbles: false, cancelable: false }));
+      } catch (_) {}
+    }, 2000);
+  }
+  function stopHeartbeat() {
+    if (_heartbeatTimer) { clearInterval(_heartbeatTimer); _heartbeatTimer = null; }
+  }
+
+  // Start heartbeat immediately; it checks isActive() each tick so it's safe
+  startHeartbeat();
+
+  // Watch the DOM flag to start/stop heartbeat dynamically
+  try {
+    const observer = new MutationObserver(() => {
+      if (isActive()) { startHeartbeat(); }
+      else { stopHeartbeat(); }
+    });
+    const startObserving = () => {
+      if (document.documentElement) {
+        observer.observe(document.documentElement, { attributes: true, attributeFilter: ["data-privacy-guard-active"] });
+      }
+    };
+    if (document.documentElement) startObserving();
+    else document.addEventListener("DOMContentLoaded", startObserving, { once: true });
+  } catch (err) {
+    console.debug("[Privacy Guard] MutationObserver init error (safe):", err);
+  }
+
+  /* ─── 4. Patch addEventListener to BLOCK + log on global targets ─────── */
+  /**
+   * Intercepts EventTarget.prototype.addEventListener so that ANY listener
+   * registered on window / document / documentElement for a blocked event
+   * (blur, visibilitychange, etc.) is wrapped in a guard.
+   *
+   * When spoofing is active the wrapped listener silently drops
+   * blur / visibilitychange / pagehide / freeze / mouseleave / mouseout
+   * but still allows focus / pageshow through (positive signals).
+   *
+   * When spoofing is inactive the original listener runs unmodified.
+   *
+   * The popup monitoring layer is preserved: every registration is still
+   * reported via postMessage so the popup badge counts remain accurate.
    */
   const SOURCE = "__privacy_guard__";
   const MONITORED_EVENTS = new Set(BLOCKED_EVENT_TYPES);
@@ -166,11 +273,37 @@
 
   try {
     const originalAEL = EventTarget.prototype.addEventListener;
+
     EventTarget.prototype.addEventListener = function patchedAEL(type, listener, options) {
+      /* Report to popup regardless of whether we block */
       if (MONITORED_EVENTS.has(type) && isGlobalTarget(this)) {
         report("listener-added", { eventName: type, target: describeTarget(this) });
+
+        /* Wrap the listener so it is silently dropped when spoofing is on */
+        if (typeof listener === "function") {
+          const wrappedListener = function (event) {
+            if (!isActive()) return listener.call(this, event);
+            // Positive signals (focus, pageshow) always pass through
+            if (event.type === "focus" || event.type === "pageshow") {
+              return listener.call(this, event);
+            }
+            // Negative signals (blur, visibilitychange, …) → silently dropped
+          };
+          listener.__pgWrapped = wrappedListener;
+          return originalAEL.call(this, type, wrappedListener, options);
+        }
       }
       return originalAEL.call(this, type, listener, options);
+    };
+
+    /* Patch removeEventListener so pages can still un-register their own
+       listeners even though we swapped them for wrapped versions. */
+    const originalREL = EventTarget.prototype.removeEventListener;
+    EventTarget.prototype.removeEventListener = function patchedREL(type, listener, options) {
+      if (listener && listener.__pgWrapped) {
+        return originalREL.call(this, type, listener.__pgWrapped, options);
+      }
+      return originalREL.call(this, type, listener, options);
     };
   } catch (err) {
     console.debug("[Privacy Guard] addEventListener patch error (safe):", err);
