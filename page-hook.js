@@ -62,6 +62,10 @@
     "freeze",
     "mouseleave",
     "mouseout",
+    "fullscreenchange",
+    "webkitfullscreenchange",
+    "fullscreenerror",
+    "webkitfullscreenerror",
   ];
 
   /* ─── 1. Document.prototype property spoofing ────────────────────────── */
@@ -130,6 +134,129 @@
   } catch (err) {
     // Fail-safe: property spoofing failed, fall through to native.
     console.debug("[Privacy Guard] Property spoofing init error (safe):", err);
+  }
+
+  /* ─── 1b. Fullscreen API spoofing ──────────────────────────────────── */
+  /**
+   * Some exam pages force fullscreen and detect when the user exits.
+   * We spoof all Fullscreen API properties so the page always believes
+   * it is still in fullscreen mode, even after the user presses Escape.
+   *
+   * Spoofed properties:
+   *   - document.fullscreenElement      → always document.documentElement
+   *   - document.webkitFullscreenElement → always document.documentElement
+   *   - document.fullscreenEnabled      → always true
+   *   - document.webkitFullscreenEnabled → always true
+   *   - document.exitFullscreen()       → silent no-op (resolved promise)
+   *   - document.webkitExitFullscreen()  → silent no-op
+   *   - document.webkitCancelFullScreen()→ silent no-op
+   */
+  try {
+    /* -- Track the last element that entered fullscreen ------------------- */
+    let _lastFullscreenElement = null;
+
+    // Monitor requestFullscreen calls to track which element entered FS
+    const nativeRequestFS = Element.prototype.requestFullscreen;
+    if (nativeRequestFS) {
+      Element.prototype.requestFullscreen = function patchedRequestFS(options) {
+        _lastFullscreenElement = this;
+        return nativeRequestFS.call(this, options);
+      };
+    }
+    // webkit variant
+    const nativeWebkitRequestFS = Element.prototype.webkitRequestFullscreen
+      || Element.prototype.webkitRequestFullScreen;
+    if (nativeWebkitRequestFS) {
+      Element.prototype.webkitRequestFullscreen =
+      Element.prototype.webkitRequestFullScreen = function patchedWKRequestFS() {
+        _lastFullscreenElement = this;
+        return nativeWebkitRequestFS.call(this);
+      };
+    }
+
+    /* -- fullscreenElement ------------------------------------------------ */
+    const fseDesc = Object.getOwnPropertyDescriptor(Document.prototype, "fullscreenElement")
+      ?? Object.getOwnPropertyDescriptor(Object.getPrototypeOf(Document.prototype), "fullscreenElement");
+    const nativeFSE = fseDesc?.get;
+    if (fseDesc && fseDesc.configurable) {
+      Object.defineProperty(Document.prototype, "fullscreenElement", {
+        configurable: true,
+        enumerable: fseDesc.enumerable ?? true,
+        get() {
+          if (isActive() && _lastFullscreenElement) {
+            return _lastFullscreenElement;
+          }
+          return nativeFSE ? nativeFSE.call(this) : null;
+        },
+      });
+    }
+
+    /* -- webkitFullscreenElement ------------------------------------------ */
+    const wfseDesc = Object.getOwnPropertyDescriptor(Document.prototype, "webkitFullscreenElement");
+    const nativeWFSE = wfseDesc?.get;
+    if (wfseDesc && wfseDesc.configurable) {
+      Object.defineProperty(Document.prototype, "webkitFullscreenElement", {
+        configurable: true,
+        enumerable: wfseDesc.enumerable ?? true,
+        get() {
+          if (isActive() && _lastFullscreenElement) {
+            return _lastFullscreenElement;
+          }
+          return nativeWFSE ? nativeWFSE.call(this) : null;
+        },
+      });
+    }
+
+    /* -- fullscreenEnabled ------------------------------------------------ */
+    const fsenDesc = Object.getOwnPropertyDescriptor(Document.prototype, "fullscreenEnabled")
+      ?? Object.getOwnPropertyDescriptor(Object.getPrototypeOf(Document.prototype), "fullscreenEnabled");
+    const nativeFSEN = fsenDesc?.get;
+    if (fsenDesc && fsenDesc.configurable) {
+      Object.defineProperty(Document.prototype, "fullscreenEnabled", {
+        configurable: true,
+        enumerable: fsenDesc.enumerable ?? true,
+        get() {
+          if (isActive()) return true;
+          return nativeFSEN ? nativeFSEN.call(this) : true;
+        },
+      });
+    }
+
+    /* -- webkitFullscreenEnabled ------------------------------------------ */
+    const wfsenDesc = Object.getOwnPropertyDescriptor(Document.prototype, "webkitFullscreenEnabled");
+    const nativeWFSEN = wfsenDesc?.get;
+    if (wfsenDesc && wfsenDesc.configurable) {
+      Object.defineProperty(Document.prototype, "webkitFullscreenEnabled", {
+        configurable: true,
+        enumerable: wfsenDesc.enumerable ?? true,
+        get() {
+          if (isActive()) return true;
+          return nativeWFSEN ? nativeWFSEN.call(this) : true;
+        },
+      });
+    }
+
+    /* -- exitFullscreen() → silent no-op ---------------------------------- */
+    const nativeExitFS = Document.prototype.exitFullscreen;
+    if (typeof nativeExitFS === "function") {
+      Document.prototype.exitFullscreen = function patchedExitFS() {
+        if (isActive()) return Promise.resolve();
+        return nativeExitFS.call(this);
+      };
+    }
+
+    /* -- webkitExitFullscreen / webkitCancelFullScreen → silent no-op ----- */
+    const nativeWKExitFS = Document.prototype.webkitExitFullscreen
+      || Document.prototype.webkitCancelFullScreen;
+    if (typeof nativeWKExitFS === "function") {
+      Document.prototype.webkitExitFullscreen =
+      Document.prototype.webkitCancelFullScreen = function patchedWKExitFS() {
+        if (isActive()) return;
+        return nativeWKExitFS.call(this);
+      };
+    }
+  } catch (err) {
+    console.debug("[Privacy Guard] Fullscreen spoofing init error (safe):", err);
   }
 
   /* ─── 2. document.hasFocus() spoofing ───────────────────────────────── */
@@ -349,4 +476,6 @@
   patchInlineHandler(window, "onfocus");
   patchInlineHandler(window, "onpagehide");
   patchInlineHandler(document, "onvisibilitychange");
+  patchInlineHandler(document, "onfullscreenchange");
+  patchInlineHandler(document, "onwebkitfullscreenchange");
 })();
