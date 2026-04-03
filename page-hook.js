@@ -478,4 +478,123 @@
   patchInlineHandler(document, "onvisibilitychange");
   patchInlineHandler(document, "onfullscreenchange");
   patchInlineHandler(document, "onwebkitfullscreenchange");
+
+  /* ─── 6. Feature: Giữ chuột luôn cố định trong màn hình web ──────────── */
+  /**
+   * Vấn đề: Trang web thi (app.js) sử dụng:
+   *   document.body.addEventListener('mouseleave', callback)
+   * để phát hiện khi chuột rời khỏi vùng bài thi.
+   *
+   * Tại sao các cách cũ không hoạt động:
+   *   - mouseleave KHÔNG BUBBLE → capture-phase listener trên document/window
+   *     không bắt được mouseleave event trên body.
+   *   - Ở document_start, document.body chưa tồn tại → không thể đăng ký
+   *     capture-phase listener trên body.
+   *
+   * Giải pháp: Patch HTMLBodyElement.prototype.addEventListener để wrap
+   * mọi mouseleave/mouseout callback được đăng ký trên body elements thành
+   * no-op khi spoofing active. Đồng thời, dùng MutationObserver chờ body
+   * xuất hiện rồi đăng ký capture-phase blocker trực tiếp lên body.
+   */
+  const MOUSE_BOUNDARY_EVENTS = ["mouseleave", "mouseout", "pointerleave", "pointerout"];
+
+  try {
+    /* --- 6a. Patch HTMLBodyElement.prototype.addEventListener --------------- */
+    /* Đây là lớp phòng thủ chính: wrap callback TRƯỚC KHI nó được đăng ký.   */
+    /* Chạy ở document_start nên sẽ patch TRƯỚC khi app.js load.              */
+    const nativeBodyAEL = HTMLBodyElement.prototype.addEventListener;
+    HTMLBodyElement.prototype.addEventListener = function patchedBodyAEL(type, listener, options) {
+      if (typeof type === "string" && MOUSE_BOUNDARY_EVENTS.includes(type.toLowerCase())) {
+        if (typeof listener === "function") {
+          const wrappedListener = function (event) {
+            if (isActive()) return; // ← chặn hoàn toàn khi spoofing bật
+            return listener.call(this, event);
+          };
+          listener.__pgWrapped = wrappedListener;
+          return nativeBodyAEL.call(this, type, wrappedListener, options);
+        }
+      }
+      return nativeBodyAEL.call(this, type, listener, options);
+    };
+
+    /* --- 6b. Patch HTMLElement.prototype.addEventListener (bổ sung) -------- */
+    /* Một số framework có thể gọi addEventListener thông qua HTMLElement      */
+    /* prototype thay vì HTMLBodyElement prototype.                            */
+    const nativeHtmlElAEL = HTMLElement.prototype.addEventListener;
+    HTMLElement.prototype.addEventListener = function patchedHtmlElAEL(type, listener, options) {
+      if (this === document.body || this.tagName === "BODY") {
+        if (typeof type === "string" && MOUSE_BOUNDARY_EVENTS.includes(type.toLowerCase())) {
+          if (typeof listener === "function") {
+            const wrappedListener = function (event) {
+              if (isActive()) return; // ← chặn hoàn toàn khi spoofing bật
+              return listener.call(this, event);
+            };
+            listener.__pgWrapped = wrappedListener;
+            return nativeHtmlElAEL.call(this, type, wrappedListener, options);
+          }
+        }
+      }
+      return nativeHtmlElAEL.call(this, type, listener, options);
+    };
+
+    /* --- 6c. Đăng ký capture-phase blocker trực tiếp trên body ------------ */
+    /* Dùng MutationObserver để chờ body xuất hiện (vì ở document_start body   */
+    /* chưa tồn tại), rồi đăng ký capture-phase mouseout/mouseleave blocker. */
+    function installBodyMouseBlocker(body) {
+      const bodyMouseBlocker = function(event) {
+        if (!isActive()) return;
+        event.stopImmediatePropagation();
+        event.stopPropagation();
+        event.preventDefault();
+      };
+      // Dùng nativeBodyAEL để tránh bị wrap lại bởi patch 6a
+      for (const evType of MOUSE_BOUNDARY_EVENTS) {
+        nativeBodyAEL.call(body, evType, bodyMouseBlocker, { capture: true });
+      }
+    }
+
+    if (document.body) {
+      installBodyMouseBlocker(document.body);
+    } else {
+      // Chờ body xuất hiện
+      const bodyObserver = new MutationObserver((mutations, obs) => {
+        if (document.body) {
+          installBodyMouseBlocker(document.body);
+          obs.disconnect();
+        }
+      });
+      bodyObserver.observe(document.documentElement || document, {
+        childList: true,
+        subtree: true,
+      });
+    }
+
+    /* --- 6d. Chặn inline handlers trên body (onmouseleave, onmouseout) ---- */
+    function patchBodyInlineHandlers() {
+      if (!document.body) return;
+      for (const evName of MOUSE_BOUNDARY_EVENTS) {
+        const prop = "on" + evName;
+        try {
+          Object.defineProperty(document.body, prop, {
+            configurable: true,
+            enumerable: true,
+            get() { return this["__pg_body_" + prop] || null; },
+            set(fn) {
+              this["__pg_body_" + prop] = fn;
+              // no-op: don't actually set the handler — block it
+            },
+          });
+        } catch (_) {}
+      }
+    }
+
+    if (document.body) {
+      patchBodyInlineHandlers();
+    } else {
+      document.addEventListener("DOMContentLoaded", patchBodyInlineHandlers, { once: true });
+    }
+
+  } catch (err) {
+    console.debug("[Privacy Guard] Mouse fixed feature init error (safe):", err);
+  }
 })();
