@@ -66,6 +66,11 @@
     "webkitfullscreenchange",
     "fullscreenerror",
     "webkitfullscreenerror",
+    /* ── Clipboard & context-menu events ──────────────────────────────── */
+    "copy",
+    "cut",
+    "paste",
+    "contextmenu",
   ];
 
   /* ─── 1. Document.prototype property spoofing ────────────────────────── */
@@ -478,24 +483,7 @@
   patchInlineHandler(document, "onvisibilitychange");
   patchInlineHandler(document, "onfullscreenchange");
   patchInlineHandler(document, "onwebkitfullscreenchange");
-
-  /* ─── 6. Feature: Giữ chuột luôn cố định trong màn hình web ──────────── */
-  /**
-   * Vấn đề: Trang web thi (app.js) sử dụng:
-   *   document.body.addEventListener('mouseleave', callback)
-   * để phát hiện khi chuột rời khỏi vùng bài thi.
-   *
-   * Tại sao các cách cũ không hoạt động:
-   *   - mouseleave KHÔNG BUBBLE → capture-phase listener trên document/window
-   *     không bắt được mouseleave event trên body.
-   *   - Ở document_start, document.body chưa tồn tại → không thể đăng ký
-   *     capture-phase listener trên body.
-   *
-   * Giải pháp: Patch HTMLBodyElement.prototype.addEventListener để wrap
-   * mọi mouseleave/mouseout callback được đăng ký trên body elements thành
-   * no-op khi spoofing active. Đồng thời, dùng MutationObserver chờ body
-   * xuất hiện rồi đăng ký capture-phase blocker trực tiếp lên body.
-   */
+  
   const MOUSE_BOUNDARY_EVENTS = ["mouseleave", "mouseout", "pointerleave", "pointerout"];
 
   try {
@@ -596,5 +584,96 @@
 
   } catch (err) {
     console.debug("[Privacy Guard] Mouse fixed feature init error (safe):", err);
+  }
+
+  /* ─── 7. Keyboard shortcut anti-detection ─────────────────────────────── */
+  /**
+   * Trang thi (app.js) dùng document.addEventListener('keydown', ...) để:
+   *   - Chặn phím F1-F12 → logViolation('KEY_SHORTCUT', ..., true)
+   *   - Chặn Ctrl/Meta/Alt + C/V/X/S/P → logViolation('KEY_SHORTCUT', ..., false)
+   *
+   * Giải pháp: Đăng ký capture-phase keydown listener chạy TRƯỚC anti-cheat.
+   * Chỉ chặn propagation cho CÁC PHÍM CỤ THỂ mà anti-cheat quan tâm.
+   * Các phím thường (gõ text, Tab, Enter, v.v.) vẫn hoạt động bình thường.
+   *
+   * LƯU Ý: KHÔNG thêm 'keydown' vào BLOCKED_EVENT_TYPES vì điều đó sẽ
+   * chặn MỌI keydown event, khiến người dùng không gõ được bài.
+   */
+  try {
+    const BLOCKED_FKEYS = new Set([
+      "F1","F2","F3","F4","F5","F6","F7","F8","F9","F10","F11","F12"
+    ]);
+    const BLOCKED_COMBO_KEYS = new Set(["c","v","x","s","p"]);
+
+    function keydownBlocker(event) {
+      if (!isActive()) return;
+
+      // Chặn F1-F12 (anti-cheat log warning cho các phím này)
+      if (BLOCKED_FKEYS.has(event.key)) {
+        event.stopImmediatePropagation();
+        return;
+      }
+
+      // Chặn Ctrl/Meta/Alt/Shift + C/V/X/S/P (anti-cheat log violation nặng)
+      if (event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) {
+        if (BLOCKED_COMBO_KEYS.has(event.key.toLowerCase())) {
+          event.stopImmediatePropagation();
+          return;
+        }
+      }
+    }
+
+    // Capture phase trên cả document và window → chạy trước mọi listener khác
+    document.addEventListener("keydown", keydownBlocker, { capture: true });
+    window.addEventListener("keydown", keydownBlocker, { capture: true });
+  } catch (err) {
+    console.debug("[Privacy Guard] Keyboard shortcut bypass error (safe):", err);
+  }
+
+  /* ─── 8. DevTools timing attack bypass (performance.now spoofing) ────── */
+  /**
+   * Anti-cheat dùng kỹ thuật timing attack trong setInterval mỗi 1 giây:
+   *
+   *   const start = performance.now();
+   *   debugger;  // ← nếu DevTools mở, execution pause tại đây
+   *   const end = performance.now();
+   *   if (end - start > 100) → logViolation('DEVTOOLS_DETECTED', ...)
+   *
+   * Khi DevTools đóng: debugger là no-op, delta ~0ms → không phát hiện.
+   * Khi DevTools mở: debugger pause execution, delta > 100ms → bị phát hiện.
+   *
+   * Giải pháp: Patch Performance.prototype.now() để theo dõi "offset tích lũy".
+   * Mỗi khi phát hiện khoảng nhảy bất thường (>80ms giữa 2 lần gọi liên tiếp
+   * — chỉ xảy ra khi debugger pause), trừ khoảng nhảy đó vào offset.
+   * Giá trị trả về = realTime - offset → timing luôn mượt mà.
+   *
+   * Tại sao 80ms là ngưỡng an toàn:
+   *   - Giữa 2 lần performance.now() liên tiếp trong cùng sync block: <1ms
+   *   - setTimeout/setInterval callback jitter: thường <50ms
+   *   - Debugger pause: >100ms (thường vài giây)
+   *   → 80ms phân tách rõ ràng giữa normal jitter và debugger pause
+   */
+  try {
+    const _nativePerfNow = Performance.prototype.now;
+    let _perfOffset = 0;
+    let _lastRealTime = 0;
+    const DEBUGGER_GAP_THRESHOLD = 80; // ms
+
+    Performance.prototype.now = function patchedPerfNow() {
+      const real = _nativePerfNow.call(this);
+      if (!isActive()) return real;
+
+      if (_lastRealTime > 0) {
+        const gap = real - _lastRealTime;
+        if (gap > DEBUGGER_GAP_THRESHOLD) {
+          // Nén khoảng dừng debugger xuống ~1ms
+          _perfOffset += (gap - 1);
+        }
+      }
+      _lastRealTime = real;
+      return real - _perfOffset;
+    };
+  } catch (err) {
+    console.debug("[Privacy Guard] performance.now patch error (safe):", err);
   }
 })();

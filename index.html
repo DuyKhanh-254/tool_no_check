@@ -1,0 +1,95 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Hệ thống thi trắc nghiệm - Anti-cheat</title>
+    <link rel="stylesheet" href="style.css">
+</head>
+<body>
+    <div id="login-screen" class="screen active">
+        <div class="container">
+            <h1>Hệ thống thi trực tuyến</h1>
+            <p>Vui lòng nhập MSSV để bắt đầu bài thi.</p>
+            <input type="text" id="student-id" placeholder="Nhập MSSV (VD: SE123456)">
+            <button id="btn-start">Bắt đầu thi</button>
+        </div>
+    </div>
+
+    <div id="quiz-screen" class="screen">
+        <div class="header">
+            <h2>Bài thi môn Lập trình Web</h2>
+            <div class="timer" id="timer">Thời gian: 15:00</div>
+        </div>
+        
+        <div id="warning-banner" class="warning-banner hidden">
+            ⚠️ CẢNH BÁO: BẠN VỪA RỜI KHỎI MÀN HÌNH BÀI THI! Hành vi này đã được ghi nhận.
+        </div>
+
+        <div class="main-layout">
+            <div class="quiz-area">
+                <div class="container quiz-container">
+                    <div class="question">
+                        <h3>Câu 1: DOM là viết tắt của từ gì?</h3>
+                        <label><input type="radio" name="q1" value="A"> Document Object Model</label><br>
+                        <label><input type="radio" name="q1" value="B"> Data Object Model</label><br>
+                        <label><input type="radio" name="q1" value="C"> Document Oriented Model</label><br>
+                    </div>
+                    <div class="question">
+                        <h3>Câu 2: Phương thức nào dùng để thêm phần tử vào cuối mảng trong JavaScript?</h3>
+                        <label><input type="radio" name="q2" value="A"> push()</label><br>
+                        <label><input type="radio" name="q2" value="B"> pop()</label><br>
+                        <label><input type="radio" name="q2" value="C"> shift()</label><br>
+                    </div>
+                    
+                    <button id="btn-submit">Nộp bài</button>
+                </div>
+            </div>
+            
+            <div class="dashboard-area">
+                <div class="realtime-panel">
+                    <h3>📊 Giám sát thời gian thực</h3>
+                    <div class="stat-item">Toàn màn hình (Fullscreen): <span id="stat-fullscreen" class="badge text-green">ĐANG BẬT</span></div>
+                    <div class="stat-item">Trạng thái Tab (Visibility): <span id="stat-tab" class="badge text-green">ĐANG MỞ</span></div>
+                    <div class="stat-item">Môi trường (RAM/CPU): <span id="stat-hw" class="badge text-gray">Đang quét...</span></div>
+                    <div class="stat-item">Màn hình phụ: <span id="stat-screen" class="badge text-green">1 MÀN HÌNH</span></div>
+                    <div class="stat-item violation-stat">Số lần vi phạm: <strong id="stat-violation" class="text-red">0 / 3</strong></div>
+                </div>
+
+                <div class="logs-panel">
+                    <h3>📝 Terminal Log Giám Thị</h3>
+                    <ul id="cheat-logs"></ul>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div id="result-screen" class="screen">
+        <div class="container">
+            <h1>Đã nộp bài thành công!</h1>
+            <p>Cảm ơn bạn đã hoàn thành bài thi.</p>
+            <div id="final-logs"></div>
+        </div>
+    </div>
+
+    <!-- Màn hình đình chỉ (Suspension Screen) -->
+    <div id="suspended-screen" class="screen">
+        <div class="suspended-content text-center">
+            <h1>⛔ BẠN ĐÃ BỊ ĐÌNH CHỈ THI</h1>
+            <p>Hệ thống giám sát đã ghi nhận bạn vi phạm quy chế vượt quá số lần cho phép (Gian lận/Chuyển tab/Chia sẻ).<br>Bài thi của bạn đã bị khóa và lập biên bản tự động.</p>
+        </div>
+    </div>
+
+    <!-- Modal cảnh báo -->
+    <div id="warning-modal" class="modal hidden">
+        <div class="modal-content">
+            <span class="close-btn" id="close-modal">&times;</span>
+            <h2>Phát hiện nghi vấn gian lận!</h2>
+            <p id="warning-message">Bạn đã chuyển sang tab khác hoặc mở ứng dụng khác. Hệ thống đã lưu lại hành vi này!</p>
+            <button id="btn-acknowledge">Tôi đã hiểu</button>
+        </div>
+    </div>
+
+    <script src="app.js"></script>
+</body>
+</html>
